@@ -4,9 +4,11 @@ import android.app.AlarmManager
 import android.app.Notification
 import android.app.PendingIntent
 import android.app.Person
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
@@ -22,6 +24,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import android.telephony.TelephonyManager
 import androidx.core.os.BundleCompat
 import com.poco.dynamicisland.R
 import com.poco.dynamicisland.filter.MediaAppFilter
@@ -40,6 +43,18 @@ class IslandNotificationService : NotificationListenerService(),
     private val controllerCallbacks = LinkedHashMap<MediaSession.Token, MediaController.Callback>()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var isConnected = false
+
+    private val callStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == TelephonyManager.ACTION_PHONE_STATE_CHANGED) {
+                val state = intent.getStringExtra(TelephonyManager.EXTRA_STATE)
+                if (state == TelephonyManager.EXTRA_STATE_IDLE) {
+                    IslandStateManager.replaceByType(ActivityType.CALL, emptyList())
+                    mainHandler.postDelayed({ syncActiveNotifications() }, 500L)
+                }
+            }
+        }
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         return START_STICKY
@@ -61,6 +76,13 @@ class IslandNotificationService : NotificationListenerService(),
         }
         refreshActiveMediaSessions()
         syncActiveNotifications()
+        try {
+            registerReceiver(
+                callStateReceiver,
+                IntentFilter(TelephonyManager.ACTION_PHONE_STATE_CHANGED)
+            )
+        } catch (_: Exception) {
+        }
     }
 
     override fun onListenerDisconnected() {
@@ -90,6 +112,10 @@ class IslandNotificationService : NotificationListenerService(),
         cleanupMediaCallbacks()
         try {
             mediaSessionManager?.removeOnActiveSessionsChangedListener(this)
+        } catch (_: Exception) {
+        }
+        try {
+            unregisterReceiver(callStateReceiver)
         } catch (_: Exception) {
         }
         super.onDestroy()
@@ -148,7 +174,6 @@ class IslandNotificationService : NotificationListenerService(),
     private fun bindControllers(controllers: List<MediaController>) {
         val incomingTokens = controllers.map { it.sessionToken }.toSet()
 
-        // Remove stale controllers
         val staleTokens = trackedControllers.keys.filter { it !in incomingTokens }
         for (token in staleTokens) {
             val controller = trackedControllers.remove(token)
@@ -161,7 +186,6 @@ class IslandNotificationService : NotificationListenerService(),
             }
         }
 
-        // Register callbacks for new controllers
         for (controller in controllers) {
             val token = controller.sessionToken
             if (trackedControllers.containsKey(token)) continue
