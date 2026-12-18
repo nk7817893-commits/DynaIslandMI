@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.DynamicIsland" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:statusBarColor">@color/bg_surface</item>
+        <item name="android:navigationBarColor">@color/bg_surface</item>
+        <item name="colorPrimary">@color/accent_blue</item>
+    </style>
+</resources>
